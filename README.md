@@ -2,7 +2,7 @@
 
 Give it a list of company domains. It tells you which ones are set up for paid ads, which channels they track, and where there is a gap an ads agency could raise, with the tag ID that backs it up.
 
-No browser, no packages to install, no API key and no cost per domain. You need Python 3.9 or later and `curl`.
+No browser needed, no packages to install, no API key and no cost per domain. You need Python 3.9 or later and `curl`.
 
 ```bash
 python3 find_gaps.py example-domains.txt results.csv
@@ -19,6 +19,14 @@ To see which tags were added or removed since an earlier scan:
 ```bash
 python3 find_gaps.py leads.csv new.csv --column website --compare results.csv
 ```
+
+To take a second look at sites with "couldn't check" answers, using the Google Chrome on your computer:
+
+```bash
+python3 find_gaps.py leads.csv results.csv --column website --chrome
+```
+
+This part is optional and slower: about 15 seconds for each site it opens, up to four at a time. It only opens a site when the normal scan left something unanswered, and it can only turn "couldn't check" into "found". Sites that blocked the scan are left alone.
 
 ## What you get
 
@@ -51,6 +59,8 @@ A missing channel only counts as a gap when the answer is "not found" or "paused
 | Tag still live but they stopped spending | **Can't be seen from the site.** Use the ad library links |
 | Ad account closed or pixel deleted, tag still live | **Can't be seen from the site** |
 | Trigger set to a condition that never happens, or a tag schedule that has ended | **Not detected**, shows as found on certain triggers |
+| Tag seen only with `--chrome` | Found, with "seen firing in Chrome" as the proof |
+| `--chrome` sees nothing | Stays "couldn't check". Tags can wait for consent or for another page |
 | Tags sent only from a company's servers | **Can't be seen from outside** |
 
 ## Changing the rules
@@ -70,11 +80,14 @@ Checked in December 2026 against real Chrome on 78 sites, 8 platforms each. The 
 
 An early version wrongly said "not found" five times: four on a Shopify store and one on a site with Segment built into its own code. Both cases now give "couldn't check".
 
+The `--chrome` option was added later and tried on 10 sites, picked mostly because the normal scan struggled with them. It opened six and filled in 8 answers across four of them.
+
 ## Limits
 
 - A tag means they are **set up to track** ads, not that they are spending now. Check Google's or Meta's public ad library before you say they are running ads.
 - "Found" can include tags that wait for cookie consent, fire only on certain pages, or were left behind. See `when_tags_fire`.
 - It reads the homepage only.
+- With `--chrome`, a tag inside an embedded widget from another company can be counted as the site's own.
 - It often can't rule things out on Shopify stores, sites using Segment or similar, and sites that block scans.
 - Missing-channel gaps are uncommon: most companies tested already had the main channels.
 - Results can change between runs if a site blocks or slows a scan.

@@ -4,6 +4,7 @@
 python3 find_gaps.py domains.txt results.csv
 python3 find_gaps.py leads.csv results.csv --column domain
 python3 find_gaps.py domains.txt new.csv --compare results.csv
+python3 find_gaps.py domains.txt results.csv --chrome
 """
 import argparse
 import concurrent.futures as cf
@@ -12,6 +13,7 @@ import sys
 from urllib.parse import quote
 
 import agency_rules as rules
+import chrome_check
 from scanner import FOUND, MISSING, PAUSED, PLATFORMS, brand, clean_domain, scan
 
 COLUMNS = ["domain", "result", "strength", "gap", "what_we_saw", "why_it_matters", "proof", "also_noticed",
@@ -121,15 +123,24 @@ def main():
     a.add_argument("--column", default="domain", help="domain column, if the input is a CSV")
     a.add_argument("--compare", metavar="OLD_CSV", help="earlier results, to show which tags were added or removed")
     a.add_argument("--workers", type=int, default=4, help="sites scanned at once (default 4)")
+    a.add_argument("--chrome", action="store_true",
+                   help="open sites with \"couldn't check\" answers in Google Chrome for a second look (about 15 seconds each)")
     args = a.parse_args()
+    chrome = chrome_check.find_chrome() if args.chrome else ""
+    if args.chrome and not chrome:
+        sys.exit("--chrome needs Google Chrome. If it is installed somewhere unusual, set CHROME to its full path.")
     domains = read_domains(args.input, args.column)
     old = {}
     if args.compare:
         with open(args.compare, newline="", encoding="utf-8") as f:
             old = {r["domain"]: r for r in csv.DictReader(f)}
     rows = []
-    with cf.ThreadPoolExecutor(max(1, min(args.workers, 8))) as pool:
-        for s in pool.map(scan, domains):
+    workers = max(1, min(args.workers, 8))
+    with cf.ThreadPoolExecutor(workers) as pool, cf.ThreadPoolExecutor(min(workers, 4)) as browsers:
+        results = pool.map(scan, domains)
+        if chrome:
+            results = browsers.map(lambda s: chrome_check.recheck(s, chrome), results)
+        for s in results:
             row = to_row(s, old.get(s["domain"]))
             rows.append(row)
             print(f"{row['domain']:28} {row['result']:18} {row['gap'] or row['notes']}", flush=True)

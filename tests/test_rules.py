@@ -1,6 +1,7 @@
 """Offline checks. python3 tests/test_rules.py"""
 import json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chrome_check import recheck
 from find_gaps import compare, gaps, to_row
 from scanner import FOUND, MISSING, PAUSED, UNKNOWN, clean_domain, scan
 
@@ -131,5 +132,24 @@ class T(unittest.TestCase):
     def test_compare_paused(self):
         tags = dict.fromkeys(["google_ads", "meta", "linkedin", "tiktok", "microsoft_ads", "reddit", "x", "pinterest"], UNKNOWN)
         self.assertEqual(compare({"meta": FOUND, "x": PAUSED}, {**tags, "meta": PAUSED, "x": FOUND}), "paused Meta; restarted X")
+    # The optional Chrome check
+    def test_chrome_only_adds_found(self):
+        s = with_box(AWCT, page="<script>cdn.segment.com/analytics.js</script>")
+        urls = ["https://www.facebook.com/tr/?ev=PageView&id=1234567890123456"]
+        recheck(s, "chrome", lambda c, d: (urls, "https://www.shop.com/", "Shop"))
+        self.assertEqual((s["tags"]["meta"], s["tags"]["tiktok"]), (FOUND, UNKNOWN))
+        self.assertIn("AW-123456789 in GTM-ABC1234", s["ids"]["google_ads"])
+        self.assertEqual(s["ids"]["meta"], ["1234567890123456 seen firing in Chrome"])
+        self.assertIn("Meta: fired", to_row(s)["when_tags_fire"])
+    def test_chrome_ignores_other_companies_blocks_and_failures(self):
+        urls = ["https://www.facebook.com/tr/?id=1234567890123456"]
+        for result in ((urls, "https://bigbuyer.com/", "Big"), (urls, "https://shop.com/", "Just a moment..."),
+                       (urls, "", ""), ([], "https://shop.com/", "Shop"), (urls, "chrome-error://chromewebdata/", "shop.com")):
+            s = recheck(site("<p>hi</p>"), "chrome", lambda c, d: result)
+            self.assertEqual(set(s["tags"].values()), {UNKNOWN}, result)
+    def test_chrome_not_opened_when_blocked_or_already_sure(self):
+        def never(c, d): raise AssertionError("opened Chrome")
+        for s in (site("<title>Just a moment</title>"), site(GTM, code=403), with_box(AWCT), scan("play.google.com", None)):
+            recheck(s, "chrome", never)
 if __name__ == "__main__":
     unittest.main()
